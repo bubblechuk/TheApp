@@ -1,0 +1,78 @@
+@using TheApp.ViewModels
+@model List<UserViewModel>
+
+<form id="usersForm" method="post">
+    @Html.AntiForgeryToken()
+
+    <div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded">
+        <div class="d-flex gap-2">
+            <button type="submit" formaction="@Url.Action("Block", "Users")" class="btn btn-outline-primary toolbar-btn">
+                <i class="bi bi-lock"></i> Block
+            </button>
+            <button type="submit" formaction="@Url.Action("Unblock", "Users")" class="btn btn-outline-primary toolbar-btn">
+                <i class="bi bi-unlock"></i>
+            </button>
+            <button type="submit" formaction="@Url.Action("Delete", "Users")" class="btn btn-outline-danger toolbar-btn">
+                <i class="bi bi-trash3-fill"></i>
+            </button>
+            <button type="submit" formaction="@Url.Action("Clean", "Users")" class="btn btn-outline-danger toolbar-btn">
+                <i class="bi bi-eraser"></i>
+            </button>
+        </div>
+        <input class="form-control form-control-sm w-auto" placeholder="Filter" />
+    </div>
+
+    <table class="table table-hover align-middle mb-0 rounded">
+        <thead class="table-light">
+        <tr>
+            <th style="width: 40px;"><input id="selectAll" type="checkbox" class="form-check-input" /></th>
+            @foreach (SortColumn column in ViewBag.Columns)
+            {
+                <th>@column.Label</th>
+            }
+        </tr>
+        </thead>
+        <tbody>
+        @for (var i = 0; i < Model.Count; i++)
+        {
+            <tr>
+                <td>
+                    <input type="hidden" asp-for="@Model[i].Id" />
+                    <input type="checkbox" asp-for="@Model[i].IsSelected" class="form-check-input row-checkbox" />
+                </td>
+                <td>@Model[i].Name</td>
+                <td>@Model[i].Email</td>
+                <td>@Model[i].Status</td>
+                <td>@(Model[i].LastLogin == null ? "-" : Model[i].LastLogin)</td>
+            </tr>
+        }
+        </tbody>
+    </table>
+</form>
+
+<script>
+    const selectAll = document.getElementById("selectAll");
+    const checkboxes = () => [...document.querySelectorAll(".row-checkbox")];
+    const toolbarButtons = () => [...document.querySelectorAll(".toolbar-btn")];
+
+    const syncSelectAll = () => {
+        if (!selectAll) return;
+        const boxes = checkboxes();
+        const checkedCount = boxes.filter(b => b.checked).length;
+
+        toolbarButtons().forEach(button => { button.disabled = checkedCount < 1; });
+        selectAll.checked = boxes.length > 0 && checkedCount === boxes.length;
+        selectAll.indeterminate = checkedCount > 0 && checkedCount < boxes.length;
+    };
+
+    selectAll?.addEventListener("change", () => {
+        checkboxes().forEach(b => { b.checked = selectAll.checked; });
+        syncSelectAll();
+    });
+
+    document.addEventListener("change", (e) => {
+        if (e.target.classList?.contains("row-checkbox")) syncSelectAll();
+    });
+
+    syncSelectAll();
+</script>

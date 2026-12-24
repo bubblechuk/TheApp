@@ -1,0 +1,194 @@
+using System.Security.Cryptography;
+using System.Text;
+using Microsoft.AspNetCore.Mvc;
+using Microsoft.EntityFrameworkCore;
+using TheApp.Database;
+using TheApp.Database.Models;
+using TheApp.Services;
+using TheApp.ViewModels;
+
+namespace TheApp.Controllers;
+
+public class AuthController(
+    TheAppContext context,
+    IPasswordHasher passwordHasher,
+    IJwtService jwtService,
+    IEmailSender emailSender) : Controller
+{
+
+    public IActionResult SignIn()
+    {
+        return View();
+    }
+    public IActionResult SignUp()
+    {
+        return View();
+    } 
+    [ValidateAntiForgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> SignIn(SignInViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var normalizedEmail = model.Email.Trim().ToLowerInvariant();
+
+        var user = await context.Users
+            .Include(u => u.Status)
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
+
+        if (user is null || !passwordHasher.VerifyPassword(model.Password, user.PasswordHash))
+        {
+            ModelState.AddModelError(string.Empty, "Invalid e-mail or password.");
+            return View(model);
+        }
+
+        if (string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase))
+        {
+            ModelState.AddModelError(string.Empty, "Your account is blocked.");
+            return View(model);
+        }
+
+        user.LastLogin = DateTime.UtcNow;
+        await context.SaveChangesAsync();
+
+        var (token, expiresAtUtc) = jwtService.GenerateToken(user);
+
+        Response.Cookies.Append("AccessToken", token, new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Expires = expiresAtUtc
+        });
+
+        return RedirectToAction("Index", "Users");
+    }
+
+    [ValidateAntiForgeryToken]
+    [HttpPost]
+    public async Task<IActionResult> SignUp(SignUpViewModel model)
+    {
+        if (!ModelState.IsValid)
+        {
+            return View(model);
+        }
+
+        var normalizedEmail = model.Email.Trim().ToLowerInvariant();
+
+        var unverifiedStatus = await context.Statuses
+            .FirstOrDefaultAsync(s => s.Name == "Unverified");
+
+        if (unverifiedStatus is null)
+        {
+            ModelState.AddModelError(string.Empty, "System error: 'Unverified' status is not configured.");
+            return View(model);
+        }
+
+        var user = new User
+        {
+            Name = model.Name.Trim(),
+            Email = normalizedEmail,
+            PasswordHash = passwordHasher.HashPassword(model.Password),
+            StatusId = unverifiedStatus.Id
+        };
+
+        var rawToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+
+        var confirmationToken = new EmailConfirmationToken
+        {
+            User = user,
+            TokenHash = tokenHash,
+            ExpiresAt = DateTime.UtcNow.AddHours(24)
+        };
+
+        context.Users.Add(user);
+        context.EmailConfirmationTokens.Add(confirmationToken);
+
+        try
+        {
+            await context.SaveChangesAsync();
+        }
+        catch (DbUpdateException)
+        {
+            ModelState.AddModelError(nameof(model.Email), "A user with this e-mail already exists.");
+            return View(model);
+        }
+
+        var confirmUrl = Url.Action(
+            nameof(ConfirmEmail),
+            "Auth",
+            new { token = rawToken },
+            Request.Scheme)!;
+
+        _ = Task.Run(() => emailSender.SendConfirmationEmailAsync(user.Email, user.Name, confirmUrl));
+
+        TempData["StatusMessage"] = "Registration successful. Confirmation e-mail has been sent.";
+        return RedirectToAction(nameof(SignIn));
+    }
+    [HttpPost]
+    public async Task<IActionResult> ConfirmEmail(string token, CancellationToken ct = default)
+    {
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            TempData["StatusMessage"] = "Invalid or missing confirmation token.";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token.Trim())));
+
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+
+        var confirmationToken = await context.EmailConfirmationTokens
+            .Include(t => t.User)
+            .ThenInclude(u => u.Status)
+            .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+
+        if (confirmationToken is null || confirmationToken.UsedAt is not null)
+        {
+            TempData["StatusMessage"] = "Confirmation link is invalid or has already been used.";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        if (confirmationToken.ExpiresAt <= DateTime.UtcNow)
+        {
+            TempData["StatusMessage"] = "Confirmation link has expired.";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        var user = confirmationToken.User;
+
+        if (!string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase))
+        {
+            var activeStatus = await context.Statuses
+                .FirstOrDefaultAsync(s => s.Name == "active", ct);
+
+            if (activeStatus is null)
+            {
+                TempData["StatusMessage"] = "System error: 'active' status is not configured.";
+                return RedirectToAction(nameof(SignIn));
+            }
+
+            user.StatusId = activeStatus.Id;
+        }
+
+        confirmationToken.UsedAt = DateTime.UtcNow;
+
+        await context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        TempData["StatusMessage"] = string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase)
+            ? "E-mail confirmed, but your account remains blocked."
+            : "E-mail confirmed. Your account is now active.";
+
+        return RedirectToAction(nameof(SignIn));
+    }
+    [HttpPost]
+    public IActionResult Logout()
+    {
+        return Ok();
+    }
+}
