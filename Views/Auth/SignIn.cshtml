@@ -28,14 +28,15 @@
         }
     </style>
 </head>
-<body class="bg-body">
+<body class="bg-secondary">
 <main class="container d-flex justify-content-center px-3">
     <div class="auth-card">
         <h1 class="h4 fw-semibold mb-4">Sign in to The App</h1>
-        @if (TempData["RegistrationMessage"] is string regMessage)
+        @if (TempData["StatusMessage"] is string statusMessage)
         {
-            <div class="alert alert-success alert-dismissible fade show small" role="alert">
-                @regMessage
+            var statusType = TempData["StatusType"] as string ?? "info";
+            <div class="alert alert-@statusType alert-dismissible fade show small" role="alert">
+                @statusMessage
             </div>
         }
         <form asp-controller="Auth" asp-action="SignIn" method="post">

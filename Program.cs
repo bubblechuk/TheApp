@@ -99,8 +99,17 @@ await DbInitializer.Init(app.Services);
 
 
 app.UseStaticFiles();
-
 app.UseRouting();
+app.Use(async (context, next) =>
+{
+    if (context.Request.Path == "/" && HttpMethods.IsGet(context.Request.Method))
+    {
+        context.Response.Redirect("/Users", permanent: false);
+        return;
+    }
+
+    await next();
+});
 app.UseAuthentication();
 app.UseAuthorization();
 

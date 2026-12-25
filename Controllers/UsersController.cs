@@ -4,11 +4,18 @@ using Microsoft.EntityFrameworkCore;
 using TheApp.Database;
 using TheApp.ViewModels;
 
-
 namespace TheApp.Controllers;
+
 [Authorize]
 public class UsersController(TheAppContext context) : Controller
 {
+    private IActionResult RedirectWithStatus(string message, string type = "info")
+    {
+        TempData["StatusMessage"] = message;
+        TempData["StatusType"] = type;
+        return RedirectToAction(nameof(Index));
+    }
+
     public IActionResult Index(string? search,
         string sortBy = "Name",
         bool? sortOrder = false)
@@ -21,7 +28,6 @@ public class UsersController(TheAppContext context) : Controller
             new() { Label = "Last Login", Key = "LastLogin" },
         };
 
-        var users = context.Users.Include(u => u.Status);
         var query = context.Users
             .AsNoTracking()
             .Include(u => u.Status)
@@ -61,6 +67,7 @@ public class UsersController(TheAppContext context) : Controller
                 IsSelected = false
             })
             .ToList();
+
         ViewBag.SearchQuery = search;
         ViewBag.SortBy = sortBy;
         ViewBag.SortOrder = sortOrder;
@@ -78,29 +85,31 @@ public class UsersController(TheAppContext context) : Controller
             .ToList();
 
         if (selectedIds.Count == 0)
-            return BadRequest("No users selected.");
+            return RedirectWithStatus("No users selected.", "warning");
 
         var blockedStatus = await context.Statuses
             .FirstOrDefaultAsync(s => s.Name == "Blocked");
 
         if (blockedStatus is null)
-            return Problem("Status 'Blocked' not found.");
+            return RedirectWithStatus("Status 'Blocked' not found.", "danger");
 
         var selectedUsers = await context.Users
             .Where(u => selectedIds.Contains(u.Id))
             .ToListAsync();
 
+        var updatedCount = 0;
         foreach (var user in selectedUsers)
         {
             if (user.StatusId != blockedStatus.Id)
             {
                 user.StatusBeforeBlockId = user.StatusId;
                 user.StatusId = blockedStatus.Id;
+                updatedCount++;
             }
         }
 
         await context.SaveChangesAsync();
-        return RedirectToAction(nameof(Index));
+        return RedirectWithStatus($"Blocked users: {updatedCount}.", "success");
     }
 
     [ValidateAntiForgeryToken]
@@ -114,16 +123,16 @@ public class UsersController(TheAppContext context) : Controller
             .ToList();
 
         if (selectedIds.Count == 0)
-            return BadRequest("No users selected.");
+            return RedirectWithStatus("No users selected.", "warning");
 
         var statuses = await context.Statuses
             .ToDictionaryAsync(s => s.Name, s => s.Id);
 
         if (!statuses.TryGetValue("Blocked", out var blockedStatusId))
-            return Problem("Status 'Blocked' not found.");
+            return RedirectWithStatus("Status 'Blocked' not found.", "danger");
 
         if (!statuses.TryGetValue("Active", out var activeStatusId))
-            return Problem("Status 'Active' not found.");
+            return RedirectWithStatus("Status 'Active' not found.", "danger");
 
         var unverifiedStatusId = statuses.GetValueOrDefault("Unverified");
 
@@ -146,8 +155,9 @@ public class UsersController(TheAppContext context) : Controller
         }
 
         await context.SaveChangesAsync();
-        return RedirectToAction(nameof(Index));
+        return RedirectWithStatus($"Unblocked users: {selectedUsers.Count}", "success");
     }
+
     [ValidateAntiForgeryToken]
     [HttpPost]
     public async Task<IActionResult> Delete(List<UserViewModel> vm)
@@ -159,17 +169,18 @@ public class UsersController(TheAppContext context) : Controller
             .ToList();
 
         if (selectedIds.Count == 0)
-            return BadRequest("No users selected.");
+            return RedirectWithStatus("No users selected.", "warning");
 
         var selectedUsers = await context.Users
             .Where(u => selectedIds.Contains(u.Id))
             .ToListAsync();
-        
-        context.Users.RemoveRange(selectedUsers);
 
+        context.Users.RemoveRange(selectedUsers);
         await context.SaveChangesAsync();
-        return RedirectToAction(nameof(Index));
+
+        return RedirectWithStatus($"Deleted users: {selectedUsers.Count}", "success");
     }
+
     [ValidateAntiForgeryToken]
     [HttpPost]
     public async Task<IActionResult> Clean(List<UserViewModel> vm)
@@ -181,19 +192,21 @@ public class UsersController(TheAppContext context) : Controller
             .ToList();
 
         if (selectedIds.Count == 0)
-            return BadRequest("No users selected.");
+            return RedirectWithStatus("No users selected.", "warning");
+
         var cleanedStatus = await context.Statuses
             .FirstOrDefaultAsync(s => s.Name == "Unverified");
 
         if (cleanedStatus is null)
-            return Problem("Status 'Unverified' not found.");
+            return RedirectWithStatus("Status 'Unverified' not found.", "danger");
+
         var selectedUsers = await context.Users
             .Where(u => selectedIds.Contains(u.Id) && u.StatusId == cleanedStatus.Id)
             .ToListAsync();
-        
-        context.Users.RemoveRange(selectedUsers);
 
+        context.Users.RemoveRange(selectedUsers);
         await context.SaveChangesAsync();
-        return RedirectToAction(nameof(Index));
+
+        return RedirectWithStatus($"Cleaned unverified users: {selectedUsers.Count}", "success");
     }
 }

@@ -18,10 +18,14 @@ public class AuthController(
 
     public IActionResult SignIn()
     {
+        if (User.Identity?.IsAuthenticated == true)
+            return RedirectToAction("Index", "Users");
         return View();
     }
     public IActionResult SignUp()
     {
+        if (User.Identity?.IsAuthenticated == true)
+            return RedirectToAction("Index", "Users");
         return View();
     } 
     [ValidateAntiForgeryToken]
@@ -38,17 +42,18 @@ public class AuthController(
         var user = await context.Users
             .Include(u => u.Status)
             .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail);
-
         if (user is null || !passwordHasher.VerifyPassword(model.Password, user.PasswordHash))
         {
-            ModelState.AddModelError(string.Empty, "Invalid e-mail or password.");
-            return View(model);
+            TempData["StatusMessage"] = "Invalid e-mail or password.";
+            TempData["StatusType"] = "danger";
+            return RedirectToAction(nameof(SignIn));
         }
 
         if (string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase))
         {
-            ModelState.AddModelError(string.Empty, "Your account is blocked.");
-            return View(model);
+            TempData["StatusMessage"] = "Your account is blocked.";
+            TempData["StatusType"] = "warning";
+            return RedirectToAction(nameof(SignIn));
         }
 
         user.LastLogin = DateTime.UtcNow;
@@ -126,17 +131,26 @@ public class AuthController(
 
         _ = Task.Run(() => emailSender.SendConfirmationEmailAsync(user.Email, user.Name, confirmUrl));
 
-        TempData["RegistrationMessage"] = "Registration successful. Confirmation email has been sent.";
+        TempData["StatusMessage"] = "Registration successful. Confirmation email has been sent.";
         return RedirectToAction(nameof(SignIn));
     }
-    [HttpGet]
+     [HttpGet]
     public async Task<IActionResult> ConfirmEmail(string token, CancellationToken ct = default)
     {
-        if (string.IsNullOrWhiteSpace(token))
+        var isAuthenticated = User.Identity?.IsAuthenticated == true;
+
+        IActionResult RedirectWithMessage(string message, string type = "info")
         {
-            TempData["StatusMessage"] = "Invalid or missing confirmation token.";
-            return RedirectToAction(nameof(SignIn));
+            TempData["StatusMessage"] = message;
+            TempData["StatusType"] = type;
+
+            return isAuthenticated
+                ? RedirectToAction("Index", "Users")
+                : RedirectToAction(nameof(SignIn));
         }
+
+        if (string.IsNullOrWhiteSpace(token))
+            return RedirectWithMessage("Invalid or missing confirmation token.", "danger");
 
         var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token.Trim())));
 
@@ -148,29 +162,21 @@ public class AuthController(
             .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
 
         if (confirmationToken is null || confirmationToken.UsedAt is not null)
-        {
-            TempData["StatusMessage"] = "Confirmation link is invalid or has already been used.";
-            return RedirectToAction(nameof(SignIn));
-        }
+            return RedirectWithMessage("Confirmation link is invalid or has already been used.", "warning");
 
         if (confirmationToken.ExpiresAt <= DateTime.UtcNow)
-        {
-            TempData["StatusMessage"] = "Confirmation link has expired.";
-            return RedirectToAction(nameof(SignIn));
-        }
+            return RedirectWithMessage("Confirmation link has expired.", "warning");
 
         var user = confirmationToken.User;
+        var isBlocked = string.Equals(user.Status.Name, "Blocked", StringComparison.OrdinalIgnoreCase);
 
-        if (!string.Equals(user.Status.Name, "Blocked", StringComparison.OrdinalIgnoreCase))
+        if (!isBlocked)
         {
             var activeStatus = await context.Statuses
                 .FirstOrDefaultAsync(s => s.Name == "Active", ct);
 
             if (activeStatus is null)
-            {
-                TempData["StatusMessage"] = "System error: 'Active' status is not configured.";
-                return RedirectToAction(nameof(SignIn));
-            }
+                return RedirectWithMessage("System error: 'Active' status is not configured.", "danger");
 
             user.StatusId = activeStatus.Id;
         }
@@ -180,11 +186,11 @@ public class AuthController(
         await context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        TempData["StatusMessage"] = string.Equals(user.Status.Name, "Blocked", StringComparison.OrdinalIgnoreCase)
-            ? "E-mail confirmed, but your account remains blocked."
-            : "E-mail confirmed. Your account is now Active.";
+        var message = isBlocked
+            ? $"E-mail {user.Email} confirmed, but this account remains blocked."
+            : $"E-mail {user.Email} confirmed. Account is now Active.";
 
-        return RedirectToAction(nameof(SignIn));
+        return RedirectWithMessage(message, isBlocked ? "warning" : "success");
     }
     [HttpPost]
     public IActionResult Logout()

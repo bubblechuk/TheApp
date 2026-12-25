@@ -8,43 +8,75 @@
     ViewData["Title"] = "Users";
 }
 
-<form id="usersForm" method="post">
-<div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded">
-    
-    <div class="d-flex gap-2">
+@if (TempData["StatusMessage"] is string statusMessage)
+{
+    var statusType = TempData["StatusType"] as string ?? "info";
+    <div class="alert alert-@statusType alert-dismissible fade show" role="alert">
+        @statusMessage
+        <button type="button" class="btn-close" data-bs-dismiss="alert" aria-label="Close"></button>
+    </div>
+}
 
+<form id="usersForm" method="post">
+    <div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded gap-3">
+        <div class="d-flex gap-2">
             @Html.AntiForgeryToken()
-            <button type="submit" formaction="@Url.Action("Block", "Users")" class="btn btn-outline-primary toolbar-btn"><i class="bi bi-lock"></i>Block</button>
-            <button type="submit" formaction="@Url.Action("Unblock", "Users")" class="btn btn-outline-primary toolbar-btn"><i class="bi bi-unlock"></i></button>
-            <button type="submit" formaction="@Url.Action("Delete", "Users")" class="btn btn-outline-danger toolbar-btn"><i class="bi bi-trash3-fill"></i></button>
-            <button type="submit" formaction="@Url.Action("Clean", "Users")" class="btn btn-outline-danger toolbar-btn"><i class="bi bi-eraser"></i></button>
+            <button type="submit"
+                    formaction="@Url.Action("Block", "Users")"
+                    class="btn btn-outline-primary toolbar-btn"
+                    title="Block selected users">
+                <i class="bi bi-lock"></i> Block
+            </button>
+            <button type="submit"
+                    formaction="@Url.Action("Unblock", "Users")"
+                    class="btn btn-outline-primary toolbar-btn"
+                    title="Unblock selected users">
+                <i class="bi bi-unlock"></i>
+            </button>
+            <button type="submit"
+                    formaction="@Url.Action("Delete", "Users")"
+                    class="btn btn-outline-danger toolbar-btn"
+                    title="Delete selected users">
+                <i class="bi bi-trash3-fill"></i>
+            </button>
+            <button type="submit"
+                    formaction="@Url.Action("Clean", "Users")"
+                    class="btn btn-outline-danger toolbar-btn"
+                    title="Delete unverified users">
+                <i class="bi bi-eraser"></i>
+            </button>
         </div>
-    
+
         <div class="input-group" style="max-width: 200px;">
             <input type="hidden" name="sortBy" value="@sortBy" />
             <input type="hidden" name="sortOrder" value="@sortOrder" />
             <input type="text" class="form-control" placeholder="Search..." name="search" value="@search" />
-            <button class="btn btn-primary" type="submit" formaction="@Url.Action("Index", "Users")"><i class="bi bi-search"></i></button>
+            <button class="btn btn-primary"
+                    type="submit"
+                    formaction="@Url.Action("Index", "Users")"
+                    title="Search users">
+                <i class="bi bi-search"></i>
+            </button>
         </div>
-</div>
+    </div>
 
-<table class="table table-hover align-middle mb-0 rounded">
-    <thead class="table-light">
-    <tr>
-        <th style="width: 40px;"><input id="selectAll" type="checkbox" class="form-check-input" /></th>
-        @foreach (SortColumn col in ViewBag.Columns)
-        {
-            var active = string.Equals(sortBy, col.Key, StringComparison.OrdinalIgnoreCase);
-            var nextDesc = active && !sortOrder;
-            <th>
-                <a href="@Url.Action("Index", "Users", new { search, sortBy = col.Key, sortOrder = nextDesc })"
-                   class="text-decoration-none @(active ? "fw-bold" : "")">
-                    @col.Label @(active ? (sortOrder ? "▼" : "▲") : "")
-                </a>
-            </th>
-        }
-    </tr>
-    </thead>
+    <table class="table table-hover align-middle mb-0 rounded">
+        <thead class="table-light">
+        <tr>
+            <th style="width: 40px;"><input id="selectAll" type="checkbox" class="form-check-input" /></th>
+            @foreach (SortColumn col in ViewBag.Columns)
+            {
+                var active = string.Equals(sortBy, col.Key, StringComparison.OrdinalIgnoreCase);
+                var nextDesc = active && !sortOrder;
+                <th>
+                    <a href="@Url.Action("Index", "Users", new { search, sortBy = col.Key, sortOrder = nextDesc })"
+                       class="text-decoration-none @(active ? "fw-bold" : "")">
+                        @col.Label @(active ? (sortOrder ? "▼" : "▲") : "")
+                    </a>
+                </th>
+            }
+        </tr>
+        </thead>
         <tbody>
         @for (var i = 0; i < Model.Count; i++)
         {
@@ -64,6 +96,7 @@
         </tbody>
     </table>
 </form>
+
 <script>
     const selectAll = document.getElementById("selectAll");
     const checkboxes = () => [...document.querySelectorAll(".row-checkbox")];
