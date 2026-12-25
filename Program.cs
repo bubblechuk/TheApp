@@ -17,7 +17,7 @@ builder.Services.AddScoped<IJwtService, JwtService>();
 builder.Services.AddControllersWithViews();
 builder.Services.AddAuthorization();
 
-builder.Services.AddAuthentication()
+builder.Services.AddAuthentication(JwtBearerDefaults.AuthenticationScheme)
     .AddJwtBearer(options =>
     {
         options.TokenValidationParameters = new TokenValidationParameters()
@@ -94,7 +94,11 @@ builder.Services.AddAuthentication()
     });
 
 var app = builder.Build();
-
+using (var scope = app.Services.CreateScope())
+{
+    var db = scope.ServiceProvider.GetRequiredService<TheAppContext>();
+    await db.Database.MigrateAsync();
+}
 await DbInitializer.Init(app.Services);
 
 

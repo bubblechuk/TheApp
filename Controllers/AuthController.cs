@@ -134,7 +134,7 @@ public class AuthController(
         TempData["StatusMessage"] = "Registration successful. Confirmation email has been sent.";
         return RedirectToAction(nameof(SignIn));
     }
-     [HttpGet]
+    [HttpGet]
     public async Task<IActionResult> ConfirmEmail(string token, CancellationToken ct = default)
     {
         var isAuthenticated = User.Identity?.IsAuthenticated == true;
@@ -191,6 +191,123 @@ public class AuthController(
             : $"E-mail {user.Email} confirmed. Account is now Active.";
 
         return RedirectWithMessage(message, isBlocked ? "warning" : "success");
+    }
+    [HttpGet]
+    public IActionResult ForgotPassword()
+    {
+        if (User.Identity?.IsAuthenticated == true)
+            return RedirectToAction("Index", "Users");
+
+        return View(new ForgotPasswordViewModel());
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ForgotPassword(ForgotPasswordViewModel model, CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var normalizedEmail = model.Email.Trim().ToLowerInvariant();
+        var user = await context.Users
+            .FirstOrDefaultAsync(u => u.Email.ToLower() == normalizedEmail, ct);
+
+        if (user is not null)
+        {
+            var rawToken = Convert.ToHexString(RandomNumberGenerator.GetBytes(32));
+            var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(rawToken)));
+
+            var resetToken = new PasswordResetToken
+            {
+                UserId = user.Id,
+                TokenHash = tokenHash,
+                ExpiresAt = DateTime.UtcNow.AddHours(1)
+            };
+
+            context.PasswordResetTokens.Add(resetToken);
+            await context.SaveChangesAsync(ct);
+
+            var resetUrl = Url.Action(
+                nameof(ResetPassword),
+                "Auth",
+                new { email = user.Email, token = rawToken },
+                Request.Scheme)!;
+
+            _ = Task.Run(() => emailSender.SendPasswordResetEmailAsync(user.Email, user.Name, resetUrl));
+        }
+
+        TempData["StatusMessage"] = $"If an account exists for {model.Email.Trim()}, a reset link has been sent.";
+        TempData["StatusType"] = "info";
+        return RedirectToAction(nameof(SignIn));
+    }
+
+    [HttpGet]
+    public async Task<IActionResult> ResetPassword(string? email, string? token, CancellationToken ct = default)
+    {
+        if (User.Identity?.IsAuthenticated == true)
+            return RedirectToAction("Index", "Users");
+
+        if (string.IsNullOrWhiteSpace(token))
+        {
+            TempData["StatusMessage"] = "Invalid or missing password reset token.";
+            TempData["StatusType"] = "danger";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(token.Trim())));
+        var resetToken = await context.PasswordResetTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+
+        if (resetToken is null || resetToken.UsedAt is not null || resetToken.ExpiresAt <= DateTime.UtcNow)
+        {
+            TempData["StatusMessage"] = "Reset link is invalid, expired, or has already been used.";
+            TempData["StatusType"] = "warning";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        return View(new ResetPasswordViewModel
+        {
+            Email = email ?? resetToken.User.Email,
+            Token = token
+        });
+    }
+
+    [HttpPost]
+    [ValidateAntiForgeryToken]
+    public async Task<IActionResult> ResetPassword(ResetPasswordViewModel model, CancellationToken ct = default)
+    {
+        if (!ModelState.IsValid)
+            return View(model);
+
+        var normalizedEmail = model.Email.Trim().ToLowerInvariant();
+        var tokenHash = Convert.ToHexString(SHA256.HashData(Encoding.UTF8.GetBytes(model.Token.Trim())));
+
+        await using var transaction = await context.Database.BeginTransactionAsync(ct);
+
+        var resetToken = await context.PasswordResetTokens
+            .Include(t => t.User)
+            .FirstOrDefaultAsync(t => t.TokenHash == tokenHash, ct);
+
+        if (resetToken is null ||
+            resetToken.UsedAt is not null ||
+            resetToken.ExpiresAt <= DateTime.UtcNow ||
+            !string.Equals(resetToken.User.Email, normalizedEmail, StringComparison.OrdinalIgnoreCase))
+        {
+            TempData["StatusMessage"] = "Reset link is invalid, expired, or has already been used.";
+            TempData["StatusType"] = "warning";
+            return RedirectToAction(nameof(SignIn));
+        }
+
+        resetToken.User.PasswordHash = passwordHasher.HashPassword(model.NewPassword);
+        resetToken.UsedAt = DateTime.UtcNow;
+
+        await context.SaveChangesAsync(ct);
+        await transaction.CommitAsync(ct);
+
+        TempData["StatusMessage"] = "Password has been reset. You can now sign in.";
+        TempData["StatusType"] = "success";
+        return RedirectToAction(nameof(SignIn));
     }
     [HttpPost]
     public IActionResult Logout()

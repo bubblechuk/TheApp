@@ -8,6 +8,7 @@ public class TheAppContext : DbContext
     public DbSet<User> Users { get; set; }
     public DbSet<Status> Statuses { get; set; }
     public DbSet<EmailConfirmationToken> EmailConfirmationTokens { get; set; }
+    public DbSet<PasswordResetToken> PasswordResetTokens => Set<PasswordResetToken>();
 
     public TheAppContext(DbContextOptions<TheAppContext> options) : base(options)
     {
@@ -44,6 +45,16 @@ public class TheAppContext : DbContext
                 .OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<EmailConfirmationToken>(entity =>
+        {
+            entity.HasKey(t => t.Id);
+            entity.HasIndex(t => t.TokenHash).IsUnique();
+
+            entity.HasOne(t => t.User)
+                .WithMany()
+                .HasForeignKey(t => t.UserId)
+                .OnDelete(DeleteBehavior.Cascade);
+        });
+        modelBuilder.Entity<PasswordResetToken>(entity =>
         {
             entity.HasKey(t => t.Id);
             entity.HasIndex(t => t.TokenHash).IsUnique();

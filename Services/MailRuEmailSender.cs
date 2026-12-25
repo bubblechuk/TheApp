@@ -11,6 +11,36 @@ public class MailRuEmailSender(ILogger<MailRuEmailSender> logger) : IEmailSender
         string userName,
         string confirmUrl)
     {
+        await SendEmailAsync(
+            toEmail,
+            userName,
+            "Confirm your email",
+            $"Hi {userName},\n\nConfirm your account: {confirmUrl}",
+            $"<p>Hi {userName},</p><p><a href=\"{confirmUrl}\">Confirm your account</a></p>",
+            "Confirmation");
+    }
+
+    public async Task SendPasswordResetEmailAsync(
+        string toEmail,
+        string userName,
+        string resetUrl)
+    {
+        await SendEmailAsync(
+            toEmail,
+            userName,
+            "Reset your password",
+            $"Hi {userName},\n\nReset your password: {resetUrl}",
+            $"<p>Hi {userName},</p><p><a href=\"{resetUrl}\">Reset your password</a></p>",
+            "Password reset");
+    }
+    private async Task SendEmailAsync(
+        string toEmail,
+        string userName,
+        string subject,
+        string textBody,
+        string htmlBody,
+        string emailType)
+    {
         var env = DotEnv.Read();
         var mail = env["MAIL"];
         var mailKey = env["MAILKEY"];
@@ -18,12 +48,12 @@ public class MailRuEmailSender(ILogger<MailRuEmailSender> logger) : IEmailSender
         var message = new MimeMessage();
         message.From.Add(new MailboxAddress("TheApp", mail));
         message.To.Add(new MailboxAddress(userName, toEmail));
-        message.Subject = "Confirm your email";
+        message.Subject = subject;
 
         var bodyBuilder = new BodyBuilder
         {
-            TextBody = $"Hi {userName},\n\nConfirm your account: {confirmUrl}",
-            HtmlBody = $"<p>Hi {userName},</p><p><a href=\"{confirmUrl}\">Confirm your account</a></p>"
+            TextBody = textBody,
+            HtmlBody = htmlBody
         };
         message.Body = bodyBuilder.ToMessageBody();
 
@@ -35,6 +65,6 @@ public class MailRuEmailSender(ILogger<MailRuEmailSender> logger) : IEmailSender
             await client.DisconnectAsync(true);
         }
 
-        logger.LogInformation("Confirmation email sent to {Email}", toEmail);
+        logger.LogInformation("{EmailType} email sent to {Email}", emailType, toEmail);
     }
 }
