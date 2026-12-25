@@ -8,6 +8,7 @@ public class User
     public string PasswordHash { get; set; }
     public DateTime? LastLogin { get; set; }
     public int StatusId { get; set; }
-
+    public int? StatusBeforeBlockId { get; set; }
     public Status Status { get; set; }
+    public Status? StatusBeforeBlock { get; set; }
 }

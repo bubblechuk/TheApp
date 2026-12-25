@@ -99,10 +99,15 @@ namespace TheApp.Migrations
                         .IsRequired()
                         .HasColumnType("text");
 
+                    b.Property<int?>("StatusBeforeBlockId")
+                        .HasColumnType("integer");
+
                     b.Property<int>("StatusId")
                         .HasColumnType("integer");
 
                     b.HasKey("Id");
+
+                    b.HasIndex("StatusBeforeBlockId");
 
                     b.HasIndex("StatusId");
 
@@ -122,6 +127,11 @@ namespace TheApp.Migrations
 
             modelBuilder.Entity("TheApp.Database.Models.User", b =>
                 {
+                    b.HasOne("TheApp.Database.Models.Status", "StatusBeforeBlock")
+                        .WithMany()
+                        .HasForeignKey("StatusBeforeBlockId")
+                        .OnDelete(DeleteBehavior.Restrict);
+
                     b.HasOne("TheApp.Database.Models.Status", "Status")
                         .WithMany("Users")
                         .HasForeignKey("StatusId")
@@ -129,6 +139,8 @@ namespace TheApp.Migrations
                         .IsRequired();
 
                     b.Navigation("Status");
+
+                    b.Navigation("StatusBeforeBlock");
                 });
 
             modelBuilder.Entity("TheApp.Database.Models.Status", b =>

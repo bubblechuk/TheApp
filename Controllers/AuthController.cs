@@ -126,10 +126,10 @@ public class AuthController(
 
         _ = Task.Run(() => emailSender.SendConfirmationEmailAsync(user.Email, user.Name, confirmUrl));
 
-        TempData["StatusMessage"] = "Registration successful. Confirmation e-mail has been sent.";
+        TempData["RegistrationMessage"] = "Registration successful. Confirmation email has been sent.";
         return RedirectToAction(nameof(SignIn));
     }
-    [HttpPost]
+    [HttpGet]
     public async Task<IActionResult> ConfirmEmail(string token, CancellationToken ct = default)
     {
         if (string.IsNullOrWhiteSpace(token))
@@ -161,14 +161,14 @@ public class AuthController(
 
         var user = confirmationToken.User;
 
-        if (!string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase))
+        if (!string.Equals(user.Status.Name, "Blocked", StringComparison.OrdinalIgnoreCase))
         {
             var activeStatus = await context.Statuses
-                .FirstOrDefaultAsync(s => s.Name == "active", ct);
+                .FirstOrDefaultAsync(s => s.Name == "Active", ct);
 
             if (activeStatus is null)
             {
-                TempData["StatusMessage"] = "System error: 'active' status is not configured.";
+                TempData["StatusMessage"] = "System error: 'Active' status is not configured.";
                 return RedirectToAction(nameof(SignIn));
             }
 
@@ -180,15 +180,23 @@ public class AuthController(
         await context.SaveChangesAsync(ct);
         await transaction.CommitAsync(ct);
 
-        TempData["StatusMessage"] = string.Equals(user.Status.Name, "blocked", StringComparison.OrdinalIgnoreCase)
+        TempData["StatusMessage"] = string.Equals(user.Status.Name, "Blocked", StringComparison.OrdinalIgnoreCase)
             ? "E-mail confirmed, but your account remains blocked."
-            : "E-mail confirmed. Your account is now active.";
+            : "E-mail confirmed. Your account is now Active.";
 
         return RedirectToAction(nameof(SignIn));
     }
     [HttpPost]
     public IActionResult Logout()
     {
-        return Ok();
+        Response.Cookies.Delete("AccessToken", new CookieOptions
+        {
+            HttpOnly = true,
+            Secure = Request.IsHttps,
+            SameSite = SameSiteMode.Lax,
+            Path = "/"
+        });
+
+        return RedirectToAction(nameof(SignIn));
     }
 }

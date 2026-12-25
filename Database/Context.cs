@@ -37,6 +37,11 @@ public class TheAppContext : DbContext
                 .WithMany(s => s.Users)
                 .HasForeignKey(u => u.StatusId)
                 .OnDelete(DeleteBehavior.Restrict);
+
+            entity.HasOne(u => u.StatusBeforeBlock)
+                .WithMany()
+                .HasForeignKey(u => u.StatusBeforeBlockId)
+                .OnDelete(DeleteBehavior.Restrict);
         });
         modelBuilder.Entity<EmailConfirmationToken>(entity =>
         {

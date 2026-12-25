@@ -1,37 +1,50 @@
+@using TheApp.Extensions
 @using TheApp.ViewModels
 @model List<UserViewModel>
+@{
+    var sortBy = Context.Request.Query["sortBy"].FirstOrDefault() ?? "Name";
+    var sortOrder = bool.TryParse(Context.Request.Query["sortOrder"], out var desc) && desc;
+    var search = Context.Request.Query["search"].FirstOrDefault();
+    ViewData["Title"] = "Users";
+}
 
 <form id="usersForm" method="post">
-    @Html.AntiForgeryToken()
+<div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded">
+    
+    <div class="d-flex gap-2">
 
-    <div class="d-flex justify-content-between align-items-center mb-3 bg-light p-2 rounded">
-        <div class="d-flex gap-2">
-            <button type="submit" formaction="@Url.Action("Block", "Users")" class="btn btn-outline-primary toolbar-btn">
-                <i class="bi bi-lock"></i> Block
-            </button>
-            <button type="submit" formaction="@Url.Action("Unblock", "Users")" class="btn btn-outline-primary toolbar-btn">
-                <i class="bi bi-unlock"></i>
-            </button>
-            <button type="submit" formaction="@Url.Action("Delete", "Users")" class="btn btn-outline-danger toolbar-btn">
-                <i class="bi bi-trash3-fill"></i>
-            </button>
-            <button type="submit" formaction="@Url.Action("Clean", "Users")" class="btn btn-outline-danger toolbar-btn">
-                <i class="bi bi-eraser"></i>
-            </button>
+            @Html.AntiForgeryToken()
+            <button type="submit" formaction="@Url.Action("Block", "Users")" class="btn btn-outline-primary toolbar-btn"><i class="bi bi-lock"></i>Block</button>
+            <button type="submit" formaction="@Url.Action("Unblock", "Users")" class="btn btn-outline-primary toolbar-btn"><i class="bi bi-unlock"></i></button>
+            <button type="submit" formaction="@Url.Action("Delete", "Users")" class="btn btn-outline-danger toolbar-btn"><i class="bi bi-trash3-fill"></i></button>
+            <button type="submit" formaction="@Url.Action("Clean", "Users")" class="btn btn-outline-danger toolbar-btn"><i class="bi bi-eraser"></i></button>
         </div>
-        <input class="form-control form-control-sm w-auto" placeholder="Filter" />
-    </div>
+    
+        <div class="input-group" style="max-width: 200px;">
+            <input type="hidden" name="sortBy" value="@sortBy" />
+            <input type="hidden" name="sortOrder" value="@sortOrder" />
+            <input type="text" class="form-control" placeholder="Search..." name="search" value="@search" />
+            <button class="btn btn-primary" type="submit" formaction="@Url.Action("Index", "Users")"><i class="bi bi-search"></i></button>
+        </div>
+</div>
 
-    <table class="table table-hover align-middle mb-0 rounded">
-        <thead class="table-light">
-        <tr>
-            <th style="width: 40px;"><input id="selectAll" type="checkbox" class="form-check-input" /></th>
-            @foreach (SortColumn column in ViewBag.Columns)
-            {
-                <th>@column.Label</th>
-            }
-        </tr>
-        </thead>
+<table class="table table-hover align-middle mb-0 rounded">
+    <thead class="table-light">
+    <tr>
+        <th style="width: 40px;"><input id="selectAll" type="checkbox" class="form-check-input" /></th>
+        @foreach (SortColumn col in ViewBag.Columns)
+        {
+            var active = string.Equals(sortBy, col.Key, StringComparison.OrdinalIgnoreCase);
+            var nextDesc = active && !sortOrder;
+            <th>
+                <a href="@Url.Action("Index", "Users", new { search, sortBy = col.Key, sortOrder = nextDesc })"
+                   class="text-decoration-none @(active ? "fw-bold" : "")">
+                    @col.Label @(active ? (sortOrder ? "▼" : "▲") : "")
+                </a>
+            </th>
+        }
+    </tr>
+    </thead>
         <tbody>
         @for (var i = 0; i < Model.Count; i++)
         {
@@ -43,13 +56,14 @@
                 <td>@Model[i].Name</td>
                 <td>@Model[i].Email</td>
                 <td>@Model[i].Status</td>
-                <td>@(Model[i].LastLogin == null ? "-" : Model[i].LastLogin)</td>
+                <td title="@(Model[i].LastLogin?.ToLocalTime().ToString("yyyy-MM-dd HH:mm:ss"))">
+                    @Model[i].LastLogin.ToRelativeTime()
+                </td>
             </tr>
         }
         </tbody>
     </table>
 </form>
-
 <script>
     const selectAll = document.getElementById("selectAll");
     const checkboxes = () => [...document.querySelectorAll(".row-checkbox")];
